@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#48b848" />
+  <title>Mini Turbo Race — 3-Lap Top-Down Arcade</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Minimal Top HUD -->
+    <div id="hud" class="hud hidden" aria-live="polite">
+      <div class="hud-pill hud-pos">
+        <span class="hud-label">POS</span>
+        <span id="hud-position" class="hud-value">1st</span>
+      </div>
+      <div class="hud-pill hud-lap">
+        <span class="hud-label">LAP</span>
+        <span id="hud-lap" class="hud-value">1/3</span>
+      </div>
+      <div class="hud-pill hud-time">
+        <span class="hud-label">TIME</span>
+        <span id="hud-timer" class="hud-value">00:00.0</span>
+      </div>
+      <div class="hud-pill hud-speed">
+        <span class="hud-label">SPD</span>
+        <span id="hud-speed" class="hud-value">0</span>
+      </div>
+      <button id="btn-pause" class="hud-btn-pause hidden" type="button" aria-label="Pause race">
+        <span class="pause-bars"></span>
+      </button>
+    </div>
+
+    <!-- Compact Opponent Lap Strip -->
+    <div id="standings-strip" class="standings-strip hidden"></div>
+
+    <!-- Countdown Overlay -->
+    <div id="countdown-overlay" class="overlay hidden">
+      <div id="countdown-text" class="countdown-text">3</div>
+    </div>
+
+    <!-- Mobile Virtual Joystick (only shown on touch devices) -->
+    <div id="joystick-zone" class="joystick-zone hidden" aria-hidden="true">
+      <div id="joystick-base" class="joystick-base">
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+    </div>
+
+    <!-- Start / Ready Overlay (minimal, instant play) -->
+    <div id="start-overlay" class="overlay modal-backdrop">
+      <div class="modal-card">
+        <div class="badge-row">
+          <span class="mini-car-dot" style="background:#2979ff"></span>
+          <span class="mini-car-dot" style="background:#ff3d3d"></span>
+          <span class="mini-car-dot" style="background:#ffb300"></span>
+          <span class="mini-car-dot" style="background:#9c27b0"></span>
+        </div>
+        <h1 class="game-title">MINI TURBO RACE</h1>
+        <p class="game-subtitle">3 Laps • 4 Racers • First to Finish Wins</p>
+        <div id="controls-hint" class="controls-hint">
+          <span class="key-badge">W</span><span class="key-badge">A</span><span class="key-badge">S</span><span class="key-badge">D</span>
+          <span class="hint-text">to Drive &amp; Steer</span>
+        </div>
+        <button id="btn-start" class="primary-btn" type="button">START RACE</button>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pause-overlay" class="overlay modal-backdrop hidden">
+      <div class="modal-card">
+        <h2 class="modal-title">PAUSED</h2>
+        <div class="modal-actions">
+          <button id="btn-resume" class="primary-btn" type="button">RESUME</button>
+          <button id="btn-restart-pause" class="secondary-btn" type="button">RESTART</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Winner / Finish Overlay -->
+    <div id="finish-overlay" class="overlay modal-backdrop hidden">
+      <div class="modal-card finish-card">
+        <div id="trophy-burst" class="trophy-burst">🏆</div>
+        <h2 id="winner-headline" class="winner-headline">YOU WIN!</h2>
+        <p id="winner-subtext" class="winner-subtext">Finished 1st in 00:00.0</p>
+        <div id="final-standings" class="final-standings"></div>
+        <div class="modal-actions">
+          <button id="btn-restart" class="primary-btn" type="button">RESTART RACE</button>
+          <button id="btn-menu" class="secondary-btn" type="button">MENU</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="js/track.js"></script>
+  <script defer src="js/input.js"></script>
+  <script defer src="js/physics.js"></script>
+  <script defer src="js/ai.js"></script>
+  <script defer src="js/game.js"></script>
+</body>
+</html>
