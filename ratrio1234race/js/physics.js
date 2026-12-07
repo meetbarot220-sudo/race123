@@ -3,6 +3,8 @@
 
   const TOTAL_LAPS = 3;
   const CAR_RADIUS = 13;
+  const OFF_TRACK_LIMIT = 5.0;
+  const ROAD_RETURN_CONFIRM = 0.45;
 
   function createCar(config) {
     return {
@@ -16,19 +18,26 @@
       // Spatial state
       x: 0,
       y: 0,
+      prevX: 0,
+      prevY: 0,
       angle: -Math.PI / 2,
       vx: 0,
       vy: 0,
       speed: 0,
       steerInput: 0,
 
-      // Track & lap state
+      // Track, checkpoint & anti-cheat state
       surface: "road",
       s: 0,
       lastS: 0,
-      furthestSector: 0,
+      nextCheckpoint: 1,
+      checkpointsPassed: 0,
       lap: 1,
       totalProgress: 0,
+      offTrackTimer: 0,
+      onRoadConfirmTimer: 0,
+      disqualified: false,
+      score: null,
       finished: false,
       finishTime: null,
 
@@ -56,6 +65,8 @@
 
       car.x = pt.x + pt.nx * slot.side;
       car.y = pt.y + pt.ny * slot.side;
+      car.prevX = car.x;
+      car.prevY = car.y;
       car.angle = Math.atan2(pt.ty, pt.tx);
       car.vx = 0;
       car.vy = 0;
@@ -64,9 +75,14 @@
       car.surface = "road";
       car.s = s;
       car.lastS = s;
-      car.furthestSector = 0;
+      car.nextCheckpoint = 1;
+      car.checkpointsPassed = 0;
       car.lap = 1;
       car.totalProgress = -slot.back;
+      car.offTrackTimer = 0;
+      car.onRoadConfirmTimer = 0;
+      car.disqualified = false;
+      car.score = null;
       car.finished = false;
       car.finishTime = null;
       car.stuckTimer = 0;
@@ -75,6 +91,13 @@
   }
 
   function updateCarPhysics(car, control, track, dt, raceTime) {
+    if (car.disqualified) {
+      car.vx = 0;
+      car.vy = 0;
+      car.speed = 0;
+      return;
+    }
+
     if (car.finished) {
       // Gently coast to a stop after crossing finish
       car.vx *= Math.exp(-3.5 * dt);
@@ -85,8 +108,39 @@
       return;
     }
 
+    car.prevX = car.x;
+    car.prevY = car.y;
+
     const surfInfo = track.getSurfaceAt(car.x, car.y);
     car.surface = surfInfo.surface;
+
+    // 5-Second Off-Track Rule:
+    // Must genuinely return to the road surface (for ROAD_RETURN_CONFIRM) to clear the timer.
+    if (car.surface === "grass") {
+      car.onRoadConfirmTimer = 0;
+      car.offTrackTimer += dt;
+      if (car.offTrackTimer >= OFF_TRACK_LIMIT) {
+        car.offTrackTimer = OFF_TRACK_LIMIT;
+        car.disqualified = true;
+        car.score = 0;
+        car.totalProgress = -99999;
+        car.vx = 0;
+        car.vy = 0;
+        car.speed = 0;
+        return;
+      }
+    } else if (car.surface === "road") {
+      if (car.offTrackTimer > 0) {
+        car.onRoadConfirmTimer += dt;
+        if (car.onRoadConfirmTimer >= ROAD_RETURN_CONFIRM) {
+          car.offTrackTimer = 0;
+          car.onRoadConfirmTimer = 0;
+        }
+      }
+    } else {
+      // On curb/border: does not confirm genuine road return
+      car.onRoadConfirmTimer = 0;
+    }
 
     const topSpeedBase = car.isPlayer ? 236 : (car.personality ? car.personality.topSpeed : 230);
     let maxSpeed = topSpeedBase;
@@ -174,6 +228,36 @@
       car.vy = -Math.abs(car.vy) * 0.4;
     }
 
+    // Trackside obstacle collisions (buildings, barrier blocks)
+    if (track.obstacles && track.obstacles.length > 0) {
+      for (let i = 0; i < track.obstacles.length; i++) {
+        const obs = track.obstacles[i];
+        if (obs.type === "rect") {
+          const cx = Math.max(obs.x, Math.min(car.x, obs.x + obs.w));
+          const cy = Math.max(obs.y, Math.min(car.y, obs.y + obs.h));
+          const dx = car.x - cx;
+          const dy = car.y - cy;
+          const dist = Math.hypot(dx, dy);
+          if (dist < CAR_RADIUS) {
+            let nx = 0;
+            let ny = -1;
+            if (dist > 0.001) {
+              nx = dx / dist;
+              ny = dy / dist;
+            }
+            const push = CAR_RADIUS - dist;
+            car.x += nx * push;
+            car.y += ny * push;
+            const vn = car.vx * nx + car.vy * ny;
+            if (vn < 0) {
+              car.vx -= 1.35 * vn * nx;
+              car.vy -= 1.35 * vn * ny;
+            }
+          }
+        }
+      }
+    }
+
     // Update lap & progress
     updateLapProgress(car, track, raceTime);
   }
@@ -184,28 +268,60 @@
     car.lastS = car.s;
     car.s = nearest.s;
 
-    const sector = Math.min(3, Math.floor((car.s / L) * 4));
-    if (sector === car.furthestSector + 1) {
-      car.furthestSector = sector;
+    // Teleport / jump guard
+    const stepDist = Math.hypot(car.x - car.prevX, car.y - car.prevY);
+    if (stepDist > 120) {
+      return;
     }
 
-    // Detect legitimate forward crossing of start/finish line (s = 0)
-    if (car.lastS > L * 0.8 && car.s < L * 0.2) {
-      if (car.furthestSector === 3) {
-        car.lap += 1;
-        car.furthestSector = 0;
-        if (car.lap > TOTAL_LAPS) {
-          car.lap = TOTAL_LAPS;
-          car.finished = true;
-          car.finishTime = raceTime;
+    const cps = track.checkpoints;
+    const N = cps.length;
+    const cp = cps[car.nextCheckpoint];
+
+    // Sequential checkpoint validation (must be on/near track corridor & moving forward)
+    const dx = car.x - cp.x;
+    const dy = car.y - cp.y;
+    const along = dx * cp.tx + dy * cp.ty;
+    const lat = Math.abs(dx * cp.nx + dy * cp.ny);
+    const prevAlong = (car.prevX - cp.x) * cp.tx + (car.prevY - cp.y) * cp.ty;
+    const forwardVel = car.vx * cp.tx + car.vy * cp.ty;
+
+    const inCorridor = lat <= track.borderHalfWidth + 14;
+    const crossedForward = prevAlong <= 0 && along >= 0 && Math.abs(along) < 42;
+    const nearForward = Math.abs(along) < 26 && forwardVel > 5;
+
+    if (inCorridor && (crossedForward || nearForward)) {
+      if (car.nextCheckpoint === 0) {
+        // Finish line only counts if ALL checkpoints (1..N-1) were passed in sequence
+        if (car.checkpointsPassed === N - 1) {
+          car.lap += 1;
+          car.checkpointsPassed = 0;
+          car.nextCheckpoint = 1;
+          if (car.lap > TOTAL_LAPS) {
+            car.lap = TOTAL_LAPS;
+            car.finished = true;
+            car.finishTime = raceTime;
+          }
         }
+      } else {
+        car.checkpointsPassed += 1;
+        car.nextCheckpoint = (car.nextCheckpoint + 1) % N;
       }
     }
 
-    const effectiveS = (car.lap === 1 && car.furthestSector === 0 && car.s > L * 0.75)
-      ? car.s - L
-      : car.s;
-    car.totalProgress = (car.lap - 1) * L + effectiveS;
+    // Validated progress: prevents shortcutters from appearing ahead in standings
+    const cpSegLen = L / N;
+    const prevCpS = (car.checkpointsPassed / N) * L;
+    let localS = 0;
+    if (car.lap === 1 && car.checkpointsPassed === 0 && car.s > L * 0.75) {
+      localS = car.s - L; // Behind start line before crossing s=0
+    } else {
+      const delta = car.s - prevCpS;
+      if (delta >= -20 && delta <= cpSegLen + 35) {
+        localS = Math.max(0, Math.min(cpSegLen, delta));
+      }
+    }
+    car.totalProgress = (car.lap - 1) * L + prevCpS + localS;
   }
 
   function resolveCarCollisions(cars) {

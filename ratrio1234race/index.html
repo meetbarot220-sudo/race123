@@ -29,6 +29,10 @@
         <span class="hud-label">SPD</span>
         <span id="hud-speed" class="hud-value">0</span>
       </div>
+      <div class="hud-pill hud-map">
+        <span class="hud-label">MAP</span>
+        <span id="hud-map" class="hud-value">1/5</span>
+      </div>
       <button id="btn-pause" class="hud-btn-pause hidden" type="button" aria-label="Pause race">
         <span class="pause-bars"></span>
       </button>
@@ -36,6 +40,12 @@
 
     <!-- Compact Opponent Lap Strip -->
     <div id="standings-strip" class="standings-strip hidden"></div>
+
+    <!-- Off-Track 5-Second Penalty Warning -->
+    <div id="offtrack-warning" class="offtrack-warning hidden" role="alert">
+      <div class="offtrack-title">RETURN TO TRACK! <span id="offtrack-seconds">5</span> SECONDS LEFT</div>
+      <div id="offtrack-count" class="offtrack-count">5</div>
+    </div>
 
     <!-- Countdown Overlay -->
     <div id="countdown-overlay" class="overlay hidden">
@@ -84,7 +94,9 @@
       <div class="modal-card finish-card">
         <div id="trophy-burst" class="trophy-burst">🏆</div>
         <h2 id="winner-headline" class="winner-headline">YOU WIN!</h2>
+        <p id="cheat-subheadline" class="cheat-subheadline hidden">CHEATING DETECTED</p>
         <p id="winner-subtext" class="winner-subtext">Finished 1st in 00:00.0</p>
+        <p id="final-score-line" class="final-score-line hidden">FINAL SCORE: 0</p>
         <div id="final-standings" class="final-standings"></div>
         <div class="modal-actions">
           <button id="btn-restart" class="primary-btn" type="button">RESTART RACE</button>

@@ -11,7 +11,12 @@
   const lapEl = document.getElementById("hud-lap");
   const timerEl = document.getElementById("hud-timer");
   const speedEl = document.getElementById("hud-speed");
+  const mapEl = document.getElementById("hud-map");
   const standingsStripEl = document.getElementById("standings-strip");
+
+  const offtrackWarningEl = document.getElementById("offtrack-warning");
+  const offtrackSecondsEl = document.getElementById("offtrack-seconds");
+  const offtrackCountEl = document.getElementById("offtrack-count");
 
   const startOverlay = document.getElementById("start-overlay");
   const countdownOverlay = document.getElementById("countdown-overlay");
@@ -20,7 +25,9 @@
   const finishOverlay = document.getElementById("finish-overlay");
 
   const winnerHeadline = document.getElementById("winner-headline");
+  const cheatSubheadlineEl = document.getElementById("cheat-subheadline");
   const winnerSubtext = document.getElementById("winner-subtext");
+  const finalScoreLineEl = document.getElementById("final-score-line");
   const finalStandingsEl = document.getElementById("final-standings");
   const trophyBurstEl = document.getElementById("trophy-burst");
 
@@ -31,7 +38,9 @@
   const btnRestart = document.getElementById("btn-restart");
   const btnMenu = document.getElementById("btn-menu");
 
-  const track = MR.createTrack();
+  const allTracks = MR.createAllTracks();
+  const mapRotator = MR.createMapRotator(allTracks);
+  let track = mapRotator.nextMap();
   const input = MR.createInputManager();
 
   // Create 4 cars: 1 player + 3 AI bots
@@ -125,6 +134,8 @@
 
   function getSortedStandings() {
     return cars.slice().sort(function (a, b) {
+      if (a.disqualified && !b.disqualified) return 1;
+      if (!a.disqualified && b.disqualified) return -1;
       if (a.finished && b.finished) return a.finishTime - b.finishTime;
       if (a.finished) return -1;
       if (b.finished) return 1;
@@ -136,6 +147,11 @@
     for (let i = 0; i < MAX_PARTICLES; i++) {
       particles[i].active = false;
     }
+  }
+
+  function selectNextMap() {
+    track = mapRotator.nextMap();
+    resizeCanvas();
   }
 
   function startCountdown() {
@@ -151,6 +167,10 @@
     startOverlay.classList.add("hidden");
     pauseOverlay.classList.add("hidden");
     finishOverlay.classList.add("hidden");
+    offtrackWarningEl.classList.add("hidden");
+    cheatSubheadlineEl.classList.add("hidden");
+    finalScoreLineEl.classList.add("hidden");
+    winnerHeadline.classList.remove("is-cheat");
     hudEl.classList.remove("hidden");
     standingsStripEl.classList.remove("hidden");
     countdownOverlay.classList.remove("hidden");
@@ -159,11 +179,63 @@
     updateHUD();
   }
 
+  function restartWithNewMap() {
+    selectNextMap();
+    startCountdown();
+  }
+
+  function triggerDisqualification() {
+    state = "finished";
+    input.updateDeviceUI(false);
+    input.resetJoystick();
+    countdownOverlay.classList.add("hidden");
+    offtrackWarningEl.classList.add("hidden");
+
+    trophyBurstEl.textContent = "🚫";
+    winnerHeadline.textContent = "YOU TRIED TO CUT THE LAP!";
+    winnerHeadline.classList.add("is-cheat");
+    cheatSubheadlineEl.classList.remove("hidden");
+    winnerSubtext.textContent = "Disqualified • No Position or Rewards";
+    finalScoreLineEl.textContent = "FINAL SCORE: 0";
+    finalScoreLineEl.classList.remove("hidden");
+
+    const standings = getSortedStandings();
+    finalStandingsEl.innerHTML = "";
+    for (let i = 0; i < standings.length; i++) {
+      const c = standings[i];
+      const row = document.createElement("div");
+      row.className = "standing-row" + (c.isPlayer ? " is-player" : "");
+
+      const left = document.createElement("div");
+      left.className = "standing-left";
+      left.innerHTML =
+        '<span class="standing-pos">' + (c.disqualified ? "DQ" : ordinal(i + 1)) + '</span>' +
+        '<span class="mini-car-dot" style="background:' + c.color + ';width:10px;height:10px;border-width:1.5px;"></span>' +
+        '<span>' + c.name + '</span>';
+
+      const right = document.createElement("div");
+      right.className = "standing-right";
+      right.textContent = c.disqualified
+        ? "SCORE: 0"
+        : (c.finished ? formatTime(c.finishTime) : "Lap " + c.lap + "/" + MR.TOTAL_LAPS);
+
+      row.appendChild(left);
+      row.appendChild(right);
+      finalStandingsEl.appendChild(row);
+    }
+
+    finishOverlay.classList.remove("hidden");
+  }
+
   function triggerFinish(winnerCar) {
     state = "finished";
     input.updateDeviceUI(false);
     input.resetJoystick();
     countdownOverlay.classList.add("hidden");
+    offtrackWarningEl.classList.add("hidden");
+    cheatSubheadlineEl.classList.add("hidden");
+    finalScoreLineEl.classList.add("hidden");
+    winnerHeadline.classList.remove("is-cheat");
 
     const standings = getSortedStandings();
     const playerRank = standings.indexOf(playerCar) + 1;
@@ -230,6 +302,10 @@
     lapEl.textContent = Math.min(playerCar.lap, MR.TOTAL_LAPS) + "/" + MR.TOTAL_LAPS;
     timerEl.textContent = formatTime(raceTime);
     speedEl.textContent = Math.round(playerCar.speed * 0.55);
+    if (mapEl) {
+      mapEl.textContent = track.number + "/5";
+      mapEl.title = track.name;
+    }
 
     // Compact opponent lap strip
     let stripHtml = "";
@@ -323,10 +399,25 @@
         );
       }
 
+      if (car.isPlayer && car.disqualified) {
+        triggerDisqualification();
+        return;
+      }
+
       if (car.finished) {
         triggerFinish(car);
         return;
       }
+    }
+
+    // Off-track 5-second warning banner for player
+    if (playerCar.offTrackTimer > 0 && !playerCar.disqualified) {
+      const secsLeft = Math.max(1, Math.ceil(5.0 - playerCar.offTrackTimer));
+      offtrackSecondsEl.textContent = String(secsLeft);
+      offtrackCountEl.textContent = String(secsLeft);
+      offtrackWarningEl.classList.remove("hidden");
+    } else {
+      offtrackWarningEl.classList.add("hidden");
     }
 
     MR.resolveCarCollisions(cars);
@@ -370,8 +461,8 @@
 
   // UI Button Wiring
   btnStart.addEventListener("click", startCountdown);
-  btnRestart.addEventListener("click", startCountdown);
-  btnRestartPause.addEventListener("click", startCountdown);
+  btnRestart.addEventListener("click", restartWithNewMap);
+  btnRestartPause.addEventListener("click", restartWithNewMap);
 
   btnPause.addEventListener("click", function () {
     if (state === "racing") {
@@ -390,8 +481,10 @@
 
   btnMenu.addEventListener("click", function () {
     state = "menu";
+    selectNextMap();
     MR.placeCarsOnGrid(cars, track);
     finishOverlay.classList.add("hidden");
+    offtrackWarningEl.classList.add("hidden");
     hudEl.classList.add("hidden");
     standingsStripEl.classList.add("hidden");
     countdownOverlay.classList.add("hidden");
